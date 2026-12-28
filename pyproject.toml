@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ephios-services"
+version = "0.1.0"
+description = "Standalone external API credentials plugin for ephios (Statens vegvesen EU-kontroll, BarentsWatch AIS, and Formbricks)."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+authors = [{ name = "Laksevåg Røde Kors" }]
+dependencies = [
+    "ephios>=0.27",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-django",
+]
+
+[project.entry-points."ephios.plugins"]
+ephios_services = "ephios_services.apps.PluginApp"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ephios_services"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "ephios.settings"
+pythonpath = ["src", "."]
+testpaths = ["tests"]

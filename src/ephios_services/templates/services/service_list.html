@@ -1,0 +1,57 @@
+{% extends "core/settings/settings_base.html" %}
+{% load i18n %}
+
+{% block settings_title %}
+    - {% translate "External services" %}
+{% endblock %}
+
+{% block settings_content %}
+    <h3>{% translate "External services" %}</h3>
+    <p class="text-body-secondary">
+        {% translate "Configure optional credentials for external APIs. Services left unconfigured remain disabled." %}
+    </p>
+    <table class="table table-striped display mt-2">
+        <thead>
+            <tr>
+                <th>{% translate "Service" %}</th>
+                <th>{% translate "Status" %}</th>
+                <th>{% translate "Action" %}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in service_rows %}
+                <tr>
+                    <td class="break-word">
+                        <div class="fw-semibold">{{ row.spec.title }}</div>
+                        <div class="small text-body-secondary">{{ row.spec.description }}</div>
+                    </td>
+                    <td class="text-nowrap align-middle">
+                        {% if row.configured %}
+                            <span class="badge text-bg-success">{% translate "Configured" %}</span>
+                        {% else %}
+                            <span class="badge text-bg-secondary">{% translate "Not configured" %}</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-nowrap align-middle">
+                        <div class="d-flex">
+                            <a class="btn btn-secondary btn-sm text-nowrap"
+                               href="{% url "services:edit" row.spec.slug %}">
+                                <span class="fa fa-edit"></span>
+                                <span class="d-none d-md-inline">
+                                    {% if row.configured %}{% translate "Edit" %}{% else %}{% translate "Configure" %}{% endif %}
+                                </span>
+                            </a>
+                            {% if row.instance %}
+                                <a class="btn btn-secondary btn-sm text-nowrap ms-1"
+                                   href="{% url "services:delete" row.spec.slug %}">
+                                    <span class="fa fa-trash-alt"></span>
+                                    <span class="d-none d-md-inline">{% translate "Remove" %}</span>
+                                </a>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}
