@@ -1,113 +1,96 @@
-from dataclasses import dataclass
-
+from django import forms
 from django.contrib import messages
 from django.http import Http404
-from django.shortcuts import get_object_or_404, redirect
-from django.urls import reverse
+from django.shortcuts import redirect, render
 from django.utils.translation import gettext_lazy as _
-from django.views.generic import DeleteView, FormView, TemplateView
+from django.views.decorators.http import require_POST
+from dynamic_preferences.registries import global_preferences_registry
 
-from ephios.extra.mixins import StaffRequiredMixin
-from ephios_services.forms import BarentsWatchForm, FormbricksForm, StatensVegvesenForm
-from ephios_services.models import ExternalService
+from ephios.extra.permissions import staff_required
+from ephios_services.dynamic_preferences_registry import SECTION, SERVICES
 
-
-@dataclass(frozen=True)
-class ServiceSpec:
-    slug: str
-    title: str
-    description: str
-    form_class: type
+NO_AUTOFILL = {"autocomplete": "off", "data-lpignore": "true", "data-1p-ignore": "true"}
 
 
-SERVICE_SPECS = [
-    ServiceSpec(
-        slug=ExternalService.Service.STATENS_VEGVESEN,
-        title=_("Statens vegvesen (EU-kontroll)"),
-        description=_("Automatic periodic vehicle inspection (EU-kontroll) deadline lookups."),
-        form_class=StatensVegvesenForm,
-    ),
-    ServiceSpec(
-        slug=ExternalService.Service.BARENTSWATCH_AIS,
-        title=_("BarentsWatch AIS"),
-        description=_("Live vessel AIS positions and ship stream for boat mode."),
-        form_class=BarentsWatchForm,
-    ),
-    ServiceSpec(
-        slug=ExternalService.Service.FORMBRICKS,
-        title=_("Formbricks"),
-        description=_("Self-hosted Formbricks API backend for in-app forms and responses."),
-        form_class=FormbricksForm,
-    ),
-]
-SERVICE_SPEC_BY_SLUG = {spec.slug: spec for spec in SERVICE_SPECS}
+def _key(pref):
+    return f"{SECTION.name}__{pref}"
 
 
-class ExternalServiceListView(StaffRequiredMixin, TemplateView):
-    template_name = "services/service_list.html"
+def _build_form(fields, prefs, data=None):
+    form = forms.Form(data)
+    for __, pref, label, is_secret, required in fields:
+        existing = prefs.get(_key(pref), no_cache=True) or ""
+        if is_secret:
+            attrs = {**NO_AUTOFILL, "autocomplete": "new-password"}
+            if existing:
+                attrs["placeholder"] = _("Leave blank to keep existing value")
+            form.fields[pref] = forms.CharField(
+                label=label,
+                required=required and not existing,
+                widget=forms.PasswordInput(render_value=False, attrs=attrs),
+            )
+        elif pref.endswith("_url"):
+            form.fields[pref] = forms.URLField(
+                label=label,
+                required=required,
+                initial=existing,
+                widget=forms.URLInput(attrs=NO_AUTOFILL),
+            )
+        else:
+            form.fields[pref] = forms.CharField(
+                label=label,
+                required=required,
+                initial=existing,
+                widget=forms.TextInput(attrs=NO_AUTOFILL),
+            )
+    return form
 
-    def get_context_data(self, **kwargs):
-        stored = {obj.service: obj for obj in ExternalService.objects.all()}
-        rows = [
-            {
-                "spec": spec,
-                "instance": stored.get(spec.slug),
-                "configured": bool(stored.get(spec.slug) and stored[spec.slug].is_configured),
-            }
-            for spec in SERVICE_SPECS
-        ]
-        kwargs["service_rows"] = rows
-        return super().get_context_data(**kwargs)
+
+@staff_required
+def service_list(request):
+    prefs = global_preferences_registry.manager()
+    rows = []
+    for slug, (title, description, fields) in SERVICES.items():
+        values = {pref: prefs.get(_key(pref), no_cache=True) or "" for __, pref, *__ in fields}
+        rows.append({
+            "slug": slug,
+            "title": title,
+            "description": description,
+            "configured": all(values[pref] for __, pref, __, __, req in fields if req),
+            "has_values": any(values.values()),
+        })
+    return render(request, "services/service_list.html", {"service_rows": rows})
 
 
-class ExternalServiceEditView(StaffRequiredMixin, FormView):
-    template_name = "services/service_form.html"
-
-    def dispatch(self, request, *args, **kwargs):
-        slug = kwargs.get("service")
-        if slug not in SERVICE_SPEC_BY_SLUG:
-            raise Http404
-        self.spec = SERVICE_SPEC_BY_SLUG[slug]
-        self.object = ExternalService.objects.filter(service=slug).first()
-        return super().dispatch(request, *args, **kwargs)
-
-    def get_form_class(self):
-        return self.spec.form_class
-
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        kwargs["instance"] = self.object or ExternalService(service=self.spec.slug)
-        return kwargs
-
-    def get_context_data(self, **kwargs):
-        kwargs["spec"] = self.spec
-        kwargs["configured"] = bool(self.object and self.object.is_configured)
-        return super().get_context_data(**kwargs)
-
-    def form_valid(self, form):
-        instance = form.save(commit=False)
-        instance.service = self.spec.slug
-        instance.save()
-        messages.success(
-            self.request,
-            _("{service} saved successfully.").format(service=self.spec.title),
-        )
+@staff_required
+def service_edit(request, service):
+    if service not in SERVICES:
+        raise Http404
+    title, description, fields = SERVICES[service]
+    prefs = global_preferences_registry.manager()
+    form = _build_form(fields, prefs, request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        for __, pref, __, is_secret, __ in fields:
+            value = form.cleaned_data[pref].strip()
+            if value or not is_secret:
+                prefs[_key(pref)] = value
+        messages.success(request, _("{service} saved successfully.").format(service=title))
         return redirect("services:list")
+    return render(
+        request,
+        "services/service_form.html",
+        {"title": title, "description": description, "form": form},
+    )
 
 
-class ExternalServiceDeleteView(StaffRequiredMixin, DeleteView):
-    model = ExternalService
-    template_name = "services/service_confirm_delete.html"
-
-    def get_object(self, queryset=None):
-        slug = self.kwargs.get("service")
-        if slug not in SERVICE_SPEC_BY_SLUG:
-            raise Http404
-        return get_object_or_404(ExternalService, service=slug)
-
-    def get_success_url(self):
-        messages.info(
-            self.request,
-            _("{service} configuration removed.").format(service=self.object),
-        )
-        return reverse("services:list")
+@staff_required
+@require_POST
+def service_remove(request, service):
+    if service not in SERVICES:
+        raise Http404
+    title, __, fields = SERVICES[service]
+    prefs = global_preferences_registry.manager()
+    for __, pref, *__ in fields:
+        prefs[_key(pref)] = ""
+    messages.info(request, _("{service} configuration removed.").format(service=title))
+    return redirect("services:list")

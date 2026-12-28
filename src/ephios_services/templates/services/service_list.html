@@ -22,8 +22,8 @@
             {% for row in service_rows %}
                 <tr>
                     <td class="break-word">
-                        <div class="fw-semibold">{{ row.spec.title }}</div>
-                        <div class="small text-body-secondary">{{ row.spec.description }}</div>
+                        <div class="fw-semibold">{{ row.title }}</div>
+                        <div class="small text-body-secondary">{{ row.description }}</div>
                     </td>
                     <td class="text-nowrap align-middle">
                         {% if row.configured %}
@@ -34,19 +34,18 @@
                     </td>
                     <td class="text-nowrap align-middle">
                         <div class="d-flex">
-                            <a class="btn btn-secondary btn-sm text-nowrap"
-                               href="{% url "services:edit" row.spec.slug %}">
+                            <a class="btn btn-secondary btn-sm text-nowrap" href="{% url "services:edit" row.slug %}">
                                 <span class="fa fa-edit"></span>
-                                <span class="d-none d-md-inline">
-                                    {% if row.configured %}{% translate "Edit" %}{% else %}{% translate "Configure" %}{% endif %}
-                                </span>
+                                <span class="d-none d-md-inline">{% if row.configured %}{% translate "Edit" %}{% else %}{% translate "Configure" %}{% endif %}</span>
                             </a>
-                            {% if row.instance %}
-                                <a class="btn btn-secondary btn-sm text-nowrap ms-1"
-                                   href="{% url "services:delete" row.spec.slug %}">
-                                    <span class="fa fa-trash-alt"></span>
-                                    <span class="d-none d-md-inline">{% translate "Remove" %}</span>
-                                </a>
+                            {% if row.has_values %}
+                                <form method="post" action="{% url "services:remove" row.slug %}" class="ms-1">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-outline-danger btn-sm text-nowrap">
+                                        <span class="fa fa-trash-alt"></span>
+                                        <span class="d-none d-md-inline">{% translate "Remove" %}</span>
+                                    </button>
+                                </form>
                             {% endif %}
                         </div>
                     </td>

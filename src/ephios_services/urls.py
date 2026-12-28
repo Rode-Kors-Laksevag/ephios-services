@@ -1,14 +1,10 @@
 from django.urls import path
 
-from ephios_services.views import (
-    ExternalServiceDeleteView,
-    ExternalServiceEditView,
-    ExternalServiceListView,
-)
+from ephios_services.views import service_edit, service_list, service_remove
 
 app_name = "services"
 urlpatterns = [
-    path("services/", ExternalServiceListView.as_view(), name="list"),
-    path("services/<slug:service>/", ExternalServiceEditView.as_view(), name="edit"),
-    path("services/<slug:service>/delete/", ExternalServiceDeleteView.as_view(), name="delete"),
+    path("services/", service_list, name="list"),
+    path("services/<slug:service>/", service_edit, name="edit"),
+    path("services/<slug:service>/remove/", service_remove, name="remove"),
 ]
